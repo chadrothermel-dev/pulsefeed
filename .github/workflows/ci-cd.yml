@@ -1,0 +1,214 @@
+name: PulseFeed CI/CD Pipeline
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: pulsefeed-cicd-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  # ============================================================================
+  # STAGE 1: CONTINUOUS INTEGRATION (Build, Type-Check & Test)
+  # ============================================================================
+  ci-frontend:
+    name: CI — Frontend (TypeScript + Vite)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install dependencies
+        working-directory: frontend
+        run: npm ci
+      - name: Type-check & Production Build
+        working-directory: frontend
+        run: npm run build
+
+  ci-backend:
+    name: CI — Backend (Rust Check & Tests)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: backend
+      - name: Cargo Check & Unit Tests
+        working-directory: backend
+        run: |
+          cargo check
+          cargo test
+
+  ci-android:
+    name: CI — Android APK (Kotlin + Jetpack Compose)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          java-version: "17"
+          distribution: "temurin"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+      - name: Assemble Release APK
+        working-directory: android
+        run: gradle assembleRelease --no-daemon
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pulsefeed-android-apk
+          path: android/app/build/outputs/apk/release/app-release.apk
+      - name: Attach APK to GitHub Release (on tag push)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          cp android/app/build/outputs/apk/release/app-release.apk "PulseFeed-Android-${TAG}.apk"
+          gh release upload "$TAG" "PulseFeed-Android-${TAG}.apk#PulseFeed Android App (${TAG} APK)" --clobber
+
+  # ============================================================================
+  # STAGE 2: CONTAINER BUILD & PUBLISH (GHCR)
+  # ============================================================================
+  build-docker:
+    name: CD — Build & Push Docker Image
+    needs: [ci-frontend, ci-backend]
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/setup-buildx-action@v3
+      - name: Build and push multi-stage image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ghcr.io/chadrothermel-dev/pulsefeed:latest
+            ghcr.io/chadrothermel-dev/pulsefeed:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # ============================================================================
+  # STAGE 3: CONTINUOUS DEPLOYMENT TO GOOGLE CLOUD (https://rss.maxwellshammer.com)
+  # ============================================================================
+  deploy-gcp:
+    name: CD — Deploy to GCP (rss.maxwellshammer.com)
+    needs: [build-docker]
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy new container to pulsefeed-vm via SSH
+        env:
+          GCP_HOST: ${{ secrets.GCP_HOST }}
+          GCP_USER: ${{ secrets.GCP_USER }}
+          GCP_SSH_KEY: ${{ secrets.GCP_SSH_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$GCP_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=accept-new "${GCP_USER}@${GCP_HOST}" 'bash -s' <<'EOF'
+          set -euo pipefail
+          JWT_SECRET=$(sudo docker inspect pulsefeed --format '{{range .Config.Env}}{{println .}}{{end}}' 2>/dev/null | grep '^PULSEFEED_JWT_SECRET=' | cut -d= -f2- || true)
+          if [ -z "$JWT_SECRET" ]; then JWT_SECRET="$(openssl rand -hex 32)"; fi
+
+          sudo docker pull ghcr.io/chadrothermel-dev/pulsefeed:latest
+          sudo docker rm -f pulsefeed 2>/dev/null || true
+          sudo docker run -d --name pulsefeed --restart unless-stopped \
+            --network pulsefeed-net \
+            -e PULSEFEED_EDITION=enterprise \
+            -e PULSEFEED_HOST=0.0.0.0 \
+            -e PULSEFEED_PORT=8080 \
+            -e PULSEFEED_DB=/data/pulsefeed.db \
+            -e PULSEFEED_STATIC_DIR=/app/dist \
+            -e PULSEFEED_JWT_SECRET="$JWT_SECRET" \
+            -v pulsefeed_data:/data \
+            ghcr.io/chadrothermel-dev/pulsefeed:latest
+
+          # Clean up dangling old images to keep 30GB Free Tier disk tidy
+          sudo docker image prune -f >/dev/null || true
+          EOF
+
+      - name: Post-Deploy Live HTTPS Health Check
+        run: |
+          for i in $(seq 1 12); do
+            if curl -fsS https://rss.maxwellshammer.com/api/health | grep -q '"status":"ok"'; then
+              echo "Deployment verified live at https://rss.maxwellshammer.com!"
+              exit 0
+            fi
+            sleep 3
+          done
+          echo "Health check failed!"
+          exit 1
+
+  # ============================================================================
+  # STAGE 4: AUTOMATED WINDOWS RELEASE PACKAGING (on v* tag push)
+  # ============================================================================
+  release-windows:
+    name: CD — Build Windows Installer & Portable ZIP
+    needs: [ci-frontend, ci-backend]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: backend
+      - name: Build React Frontend
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+      - name: Build Rust Release Binary
+        working-directory: backend
+        run: cargo build --release
+      - name: Build Inno Setup Installer & Portable ZIP
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $ver = $tag.TrimStart("v")
+          (Get-Content installer\pulsefeed-personal.iss) -replace '#define MyAppVersion ".*"', "#define MyAppVersion `"$ver`"" | Set-Content installer\pulsefeed-personal.iss
+          iscc installer\pulsefeed-personal.iss
+
+          New-Item -ItemType Directory -Force -Path release-stage | Out-Null
+          Copy-Item backend\target\release\pulsefeed.exe release-stage\
+          Copy-Item -Recurse frontend\dist release-stage\dist
+          Copy-Item pulsefeed.ico, install-shortcuts.ps1, launch-app.ps1, launch-app.vbs, start.bat, start-enterprise.bat, start.ps1, README.md, CHANGELOG.md release-stage\
+          Compress-Archive -Path release-stage\* -DestinationPath pulsefeed-windows-x64.zip -Force
+      - name: Attach Windows Assets to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $exe = Get-ChildItem dist-installer\*.exe | Select-Object -First 1
+          gh release upload "$tag" `
+            "$($exe.FullName)#PulseFeed Personal Setup $tag (Windows Installer .exe)" `
+            "pulsefeed-windows-x64.zip#PulseFeed Portable $tag (Windows x64 ZIP)" `
+            --clobber

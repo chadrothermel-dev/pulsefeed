@@ -133,6 +133,23 @@ PULSEFEED_STATIC_DIR=./frontend/dist ./backend/target/release/pulsefeed
 
 ---
 
+## CI/CD Pipeline (GitHub Actions)
+
+PulseFeed uses a unified multi-stage CI/CD pipeline ([`.github/workflows/ci-cd.yml`](.github/workflows/ci-cd.yml)):
+
+1. **Continuous Integration (on every PR & push to `main`):**
+   - **Frontend (`ci-frontend`):** TypeScript type-check (`tsc -b`) and Vite production build (`npm run build`).
+   - **Backend (`ci-backend`):** Rust compiler check (`cargo check`) and unit tests (`cargo test`).
+   - **Android (`ci-android`):** Compiles the Kotlin + Jetpack Compose Android APK (`gradle assembleRelease`).
+2. **Container Build (`build-docker`):**
+   - Runs automatically after Frontend + Backend CI pass; builds the multi-stage Docker image and pushes `ghcr.io/chadrothermel-dev/pulsefeed:latest` (plus the commit SHA tag).
+3. **Continuous Deployment (`deploy-gcp`):**
+   - Automatically SSHes into the Google Cloud Free Tier VM (`https://rss.maxwellshammer.com`), pulls the new image, restarts the container behind Caddy automatic HTTPS (preserving SQLite data & JWT secret), prunes old images, and verifies `https://rss.maxwellshammer.com/api/health`.
+4. **Automated Multi-Platform Releases (on `v*` tag push):**
+   - Automatically builds and attaches the **Windows Personal Setup `.exe`** (Inno Setup), **Windows Portable `.zip`**, and **Android `.apk`** to the GitHub Release.
+
+---
+
 ## Configuration (Environment Variables)
 
 | Variable | Default | Description |
