@@ -15,6 +15,7 @@ import {
   Database,
   Rss,
   AlertTriangle,
+  Menu,
 } from 'lucide-react';
 import { apiFetch, formatRelativeTime } from '../api';
 import {
@@ -29,9 +30,10 @@ import {
 interface Props {
   edition: 'personal' | 'enterprise';
   currentUser: User;
+  onOpenMobileMenu: () => void;
 }
 
-export const EnterpriseAdminPanel: React.FC<Props> = ({ edition, currentUser }) => {
+export const EnterpriseAdminPanel: React.FC<Props> = ({ edition, currentUser, onOpenMobileMenu }) => {
   const isPersonal = edition === 'personal';
   const isAdmin = currentUser.role === 'admin';
   const [tab, setTab] = useState<'telemetry' | 'users' | 'webhooks' | 'apikeys' | 'settings' | 'audit'>('telemetry');
@@ -196,18 +198,27 @@ export const EnterpriseAdminPanel: React.FC<Props> = ({ edition, currentUser }) 
   ] as const;
 
   return (
-    <div className="flex-1 h-screen overflow-y-auto bg-white dark:bg-slate-950 p-6 lg:p-8">
+    <div className="flex-1 h-dvh lg:h-screen overflow-y-auto bg-white dark:bg-slate-950 p-4 sm:p-6 lg:p-8">
       <div className="max-w-5xl mx-auto space-y-6">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-white flex items-center gap-2.5">
-            <Shield className="w-6 h-6 text-emerald-500" />
-            {isPersonal ? 'Settings, AI & System Health' : 'Enterprise Administration & Integrations'}
-          </h1>
-          <p className="text-sm text-slate-500 mt-1">
-            {isPersonal
-              ? 'Monitor feed health, configure optional Gemini/OpenAI/Ollama AI summaries, webhooks, and local API keys.'
-              : 'Manage RBAC users, Slack/Teams webhooks, SIEM API keys, Hybrid LLM providers, OIDC SSO, and audit logs.'}
-          </p>
+        <div className="flex items-start gap-2.5">
+          <button
+            onClick={onOpenMobileMenu}
+            title="Open menu"
+            className="lg:hidden mt-0.5 p-2 rounded-xl border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-900 cursor-pointer shrink-0"
+          >
+            <Menu className="w-4 h-4" />
+          </button>
+          <div>
+            <h1 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white flex items-center gap-2.5">
+              <Shield className="w-5 h-5 sm:w-6 sm:h-6 text-emerald-500 shrink-0" />
+              {isPersonal ? 'Settings, AI & System Health' : 'Enterprise Administration & Integrations'}
+            </h1>
+            <p className="text-sm text-slate-500 mt-1">
+              {isPersonal
+                ? 'Monitor feed health, configure optional Gemini/OpenAI/Ollama AI summaries, webhooks, and local API keys.'
+                : 'Manage RBAC users, Slack/Teams webhooks, SIEM API keys, Hybrid LLM providers, OIDC SSO, and audit logs.'}
+            </p>
+          </div>
         </div>
 
         {/* Sub-Nav Tabs */}
@@ -322,8 +333,8 @@ export const EnterpriseAdminPanel: React.FC<Props> = ({ edition, currentUser }) 
               </button>
             </form>
 
-            <div className="border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
-              <table className="w-full text-sm">
+            <div className="border border-slate-200 dark:border-slate-800 rounded-2xl overflow-x-auto">
+              <table className="w-full text-sm min-w-[560px]">
                 <thead className="bg-slate-50 dark:bg-slate-900 text-left text-xs uppercase text-slate-500">
                   <tr>
                     <th className="px-4 py-3">User</th>
@@ -748,8 +759,8 @@ export const EnterpriseAdminPanel: React.FC<Props> = ({ edition, currentUser }) 
 
         {/* AUDIT LOGS TAB */}
         {tab === 'audit' && isAdmin && (
-          <div className="border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
-            <table className="w-full text-xs">
+          <div className="border border-slate-200 dark:border-slate-800 rounded-2xl overflow-x-auto">
+            <table className="w-full text-xs min-w-[560px]">
               <thead className="bg-slate-50 dark:bg-slate-900 text-left uppercase text-slate-500">
                 <tr>
                   <th className="px-4 py-3">Time</th>

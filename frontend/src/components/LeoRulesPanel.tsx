@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Sparkles, Plus, Trash2, Play, Power, VolumeX, Tag, Layers, Bell } from 'lucide-react';
+import { Sparkles, Plus, Trash2, Play, Power, VolumeX, Tag, Layers, Bell, Menu } from 'lucide-react';
 import { apiFetch } from '../api';
 import { LeoRule, TeamBoard, WebhookEndpoint } from '../types';
 
@@ -7,9 +7,10 @@ interface Props {
   edition: 'personal' | 'enterprise';
   boards: TeamBoard[];
   onChanged: () => void;
+  onOpenMobileMenu: () => void;
 }
 
-export const LeoRulesPanel: React.FC<Props> = ({ edition, boards, onChanged }) => {
+export const LeoRulesPanel: React.FC<Props> = ({ edition, boards, onChanged, onOpenMobileMenu }) => {
   const isPersonal = edition === 'personal';
   const [rules, setRules] = useState<LeoRule[]>([]);
   const [webhooks, setWebhooks] = useState<WebhookEndpoint[]>([]);
@@ -83,17 +84,26 @@ export const LeoRulesPanel: React.FC<Props> = ({ edition, boards, onChanged }) =
   };
 
   return (
-    <div className="flex-1 h-screen overflow-y-auto bg-white dark:bg-slate-950 p-6 lg:p-8">
+    <div className="flex-1 h-dvh lg:h-screen overflow-y-auto bg-white dark:bg-slate-950 p-4 sm:p-6 lg:p-8">
       <div className="max-w-5xl mx-auto space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900 dark:text-white flex items-center gap-2.5">
-              <Sparkles className="w-6 h-6 text-violet-500" />
-              Leo AI Intelligence &amp; Automation Rules
-            </h1>
-            <p className="text-sm text-slate-500 mt-1">
-              Prioritize high-signal stories, mute noise, auto-tag, auto-curate to {isPersonal ? 'Boards' : 'Team Boards'}, and trigger Slack/Teams/Webhook alerts.
-            </p>
+          <div className="flex items-start gap-2.5">
+            <button
+              onClick={onOpenMobileMenu}
+              title="Open menu"
+              className="lg:hidden mt-0.5 p-2 rounded-xl border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-900 cursor-pointer shrink-0"
+            >
+              <Menu className="w-4 h-4" />
+            </button>
+            <div>
+              <h1 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white flex items-center gap-2.5">
+                <Sparkles className="w-5 h-5 sm:w-6 sm:h-6 text-violet-500 shrink-0" />
+                Leo AI Intelligence &amp; Automation Rules
+              </h1>
+              <p className="text-sm text-slate-500 mt-1">
+                Prioritize high-signal stories, mute noise, auto-tag, auto-curate to {isPersonal ? 'Boards' : 'Team Boards'}, and trigger Slack/Teams/Webhook alerts.
+              </p>
+            </div>
           </div>
           <button
             onClick={handleRerun}

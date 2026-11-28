@@ -2,6 +2,11 @@
 
 All notable changes to **PulseFeed** will be documented in this file.
 
+## [1.4.3] - 2026-11-28
+
+### Added
+- **Full Mobile Responsive Web UI:** Converted the left sidebar into a smooth slide-over navigation drawer on phones and tablets (`< lg`) with a top-left menu button across all views, responsive full-width search bar, mobile-friendly Reader padding, `h-dvh` viewport height for mobile browser address bars, and horizontally scrollable Admin tables.
+
 ## [1.4.2] - 2026-11-28
 
 ### Security & UX

@@ -16,6 +16,7 @@ import {
   Layers,
   Filter,
   Trash2,
+  Menu,
 } from 'lucide-react';
 import { ArticleListItem, LayoutMode, TeamBoard } from '../types';
 import { formatRelativeTime } from '../api';
@@ -42,6 +43,7 @@ interface Props {
   onMarkAllRead: () => void;
   deleteLabel?: string;
   onDeleteCurrent?: () => void;
+  onOpenMobileMenu: () => void;
   onSelectArticle: (id: string) => void;
   onToggleRead: (article: ArticleListItem, e: React.MouseEvent) => void;
   onToggleReadLater: (article: ArticleListItem, e: React.MouseEvent) => void;
@@ -69,6 +71,7 @@ export const ArticleList: React.FC<Props> = ({
   onMarkAllRead,
   deleteLabel,
   onDeleteCurrent,
+  onOpenMobileMenu,
   onSelectArticle,
   onToggleRead,
   onToggleReadLater,
@@ -81,37 +84,46 @@ export const ArticleList: React.FC<Props> = ({
   };
 
   return (
-    <div className="flex-1 flex flex-col min-w-0 h-screen bg-white dark:bg-slate-950">
+    <div className="flex-1 flex flex-col min-w-0 h-dvh lg:h-screen bg-white dark:bg-slate-950">
       {/* Top Toolbar */}
-      <header className="px-6 py-3.5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 bg-white/90 dark:bg-slate-950/90 backdrop-blur sticky top-0 z-10">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2.5">
-            <h1 className="text-xl font-bold text-slate-900 dark:text-white truncate">{title}</h1>
-            {board && board.visibility === 'public' && (
-              <button
-                onClick={copyBoardRss}
-                className="text-xs px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 font-medium flex items-center gap-1 hover:bg-emerald-500/25 cursor-pointer"
-              >
-                <Copy className="w-3 h-3" />
-                Public RSS
-              </button>
-            )}
-            {onDeleteCurrent && deleteLabel && (
-              <button
-                onClick={onDeleteCurrent}
-                className="text-xs px-2.5 py-1 rounded-lg border border-red-200 dark:border-red-900/60 bg-red-50/70 dark:bg-red-950/30 text-red-600 dark:text-red-400 font-semibold flex items-center gap-1 hover:bg-red-100 dark:hover:bg-red-950/60 transition cursor-pointer shrink-0"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                {deleteLabel}
-              </button>
-            )}
+      <header className="px-3.5 sm:px-6 py-3 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2.5 bg-white/90 dark:bg-slate-950/90 backdrop-blur sticky top-0 z-10">
+        <div className="min-w-0 flex items-center gap-2">
+          <button
+            onClick={onOpenMobileMenu}
+            title="Open navigation menu"
+            className="lg:hidden p-2 -ml-1 rounded-xl border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-900 cursor-pointer shrink-0"
+          >
+            <Menu className="w-4 h-4" />
+          </button>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h1 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white truncate">{title}</h1>
+              {board && board.visibility === 'public' && (
+                <button
+                  onClick={copyBoardRss}
+                  className="text-xs px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 font-medium flex items-center gap-1 hover:bg-emerald-500/25 cursor-pointer"
+                >
+                  <Copy className="w-3 h-3" />
+                  Public RSS
+                </button>
+              )}
+              {onDeleteCurrent && deleteLabel && (
+                <button
+                  onClick={onDeleteCurrent}
+                  className="text-xs px-2 py-1 rounded-lg border border-red-200 dark:border-red-900/60 bg-red-50/70 dark:bg-red-950/30 text-red-600 dark:text-red-400 font-semibold flex items-center gap-1 hover:bg-red-100 dark:hover:bg-red-950/60 transition cursor-pointer shrink-0"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">{deleteLabel}</span>
+                </button>
+              )}
+            </div>
+            {subtitle && <p className="text-xs text-slate-500 truncate mt-0.5">{subtitle}</p>}
           </div>
-          {subtitle && <p className="text-xs text-slate-500 truncate mt-0.5">{subtitle}</p>}
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap">
+        <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap w-full sm:w-auto">
           {/* FTS5 Search */}
-          <div className="relative">
+          <div className="relative flex-1 sm:flex-initial">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               id="pulsefeed-search-input"
@@ -119,7 +131,7 @@ export const ArticleList: React.FC<Props> = ({
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
               placeholder="Search articles (/) ..."
-              className="w-56 lg:w-64 pl-9 pr-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              className="w-full sm:w-52 lg:w-64 pl-9 pr-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
             />
           </div>
 
@@ -209,7 +221,7 @@ export const ArticleList: React.FC<Props> = ({
       </header>
 
       {/* Article Feed Content */}
-      <div className="flex-1 overflow-y-auto px-6 py-4">
+      <div className="flex-1 overflow-y-auto px-3.5 sm:px-6 py-4">
         {loading && articles.length === 0 ? (
           <div className="space-y-4 max-w-4xl mx-auto mt-6">
             {[1, 2, 3, 4, 5].map((i) => (

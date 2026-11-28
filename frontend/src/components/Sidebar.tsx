@@ -22,6 +22,7 @@ import {
   Moon,
   HelpCircle,
   Trash2,
+  X,
 } from 'lucide-react';
 import { ActiveNav, Feed, Folder, SidebarCounts, TeamBoard, User } from '../types';
 
@@ -44,6 +45,8 @@ interface Props {
   darkMode: boolean;
   onToggleDarkMode: () => void;
   onLogout: () => void;
+  mobileOpen: boolean;
+  onCloseMobile: () => void;
 }
 
 export const Sidebar: React.FC<Props> = ({
@@ -65,6 +68,8 @@ export const Sidebar: React.FC<Props> = ({
   darkMode,
   onToggleDarkMode,
   onLogout,
+  mobileOpen,
+  onCloseMobile,
 }) => {
   const isPersonal = edition === 'personal';
   const [expandedFolders, setExpandedFolders] = useState<Record<string, boolean>>({});
@@ -93,7 +98,18 @@ export const Sidebar: React.FC<Props> = ({
   const uncategorizedFeeds = feeds.filter((f) => !f.folder_id);
 
   return (
-    <aside className="w-72 shrink-0 h-screen flex flex-col bg-slate-100/90 dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 select-none">
+    <>
+      {mobileOpen && (
+        <div
+          onClick={onCloseMobile}
+          className="fixed inset-0 z-30 bg-slate-950/50 backdrop-blur-[1px] lg:hidden"
+        />
+      )}
+      <aside
+        className={`fixed inset-y-0 left-0 z-40 w-72 shrink-0 h-dvh flex flex-col bg-slate-100/95 dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 select-none transform transition-transform duration-200 ease-out lg:static lg:translate-x-0 lg:h-screen ${
+          mobileOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full'
+        }`}
+      >
       {/* Brand Header */}
       <div className="px-4 py-4 flex items-center justify-between border-b border-slate-200/80 dark:border-slate-800">
         <div className="flex items-center gap-2.5">
@@ -109,14 +125,23 @@ export const Sidebar: React.FC<Props> = ({
             </div>
           </div>
         </div>
-        <button
-          onClick={onOpenAddFeed}
-          title="Add Feed or Import OPML"
-          className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1 shadow-sm transition cursor-pointer"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          Follow
-        </button>
+        <div className="flex items-center gap-1.5">
+          <button
+            onClick={() => { onCloseMobile(); onOpenAddFeed(); }}
+            title="Add Feed or Import OPML"
+            className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1 shadow-sm transition cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Follow
+          </button>
+          <button
+            onClick={onCloseMobile}
+            title="Close menu"
+            className="lg:hidden p-1.5 rounded-lg text-slate-500 hover:bg-slate-200 dark:hover:bg-slate-800 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
       </div>
 
       {/* Scrollable Nav */}
@@ -446,5 +471,6 @@ export const Sidebar: React.FC<Props> = ({
         </div>
       </div>
     </aside>
+    </>
   );
 };

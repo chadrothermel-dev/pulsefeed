@@ -69,6 +69,7 @@ export default function App() {
   const [newBoardDesc, setNewBoardDesc] = useState('');
   const [newBoardVis, setNewBoardVis] = useState<'team' | 'public' | 'private'>('team');
   const [showShortcuts, setShowShortcuts] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   // Keep browser/app window title synced with active edition
   useEffect(() => {
@@ -387,7 +388,7 @@ export default function App() {
       : undefined;
 
   return (
-    <div className="flex h-screen overflow-hidden bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+    <div className="flex h-dvh lg:h-screen overflow-hidden bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100">
       <Sidebar
         edition={edition}
         user={user}
@@ -399,20 +400,23 @@ export default function App() {
         onSelectNav={(nav) => {
           setActiveNav(nav);
           setReaderArticle(null);
+          setMobileMenuOpen(false);
         }}
         onOpenAddFeed={() => setShowAddFeed(true)}
-        onOpenNewFolder={() => setShowNewFolder(true)}
-        onOpenNewBoard={() => setShowNewBoard(true)}
+        onOpenNewFolder={() => { setMobileMenuOpen(false); setShowNewFolder(true); }}
+        onOpenNewBoard={() => { setMobileMenuOpen(false); setShowNewBoard(true); }}
         onDeleteFeed={handleDeleteFeed}
         onDeleteFolder={handleDeleteFolder}
         onDeleteBoard={handleDeleteBoard}
-        onOpenShortcuts={() => setShowShortcuts(true)}
+        onOpenShortcuts={() => { setMobileMenuOpen(false); setShowShortcuts(true); }}
         darkMode={darkMode}
         onToggleDarkMode={() => setDarkMode(!darkMode)}
         onLogout={() => {
           setToken(null);
           setUser(null);
         }}
+        mobileOpen={mobileMenuOpen}
+        onCloseMobile={() => setMobileMenuOpen(false)}
       />
 
       {activeNav.kind === 'leo_rules' ? (
@@ -423,9 +427,14 @@ export default function App() {
             loadSidebar();
             loadArticles();
           }}
+          onOpenMobileMenu={() => setMobileMenuOpen(true)}
         />
       ) : activeNav.kind === 'admin' ? (
-        <EnterpriseAdminPanel edition={edition} currentUser={user} />
+        <EnterpriseAdminPanel
+          edition={edition}
+          currentUser={user}
+          onOpenMobileMenu={() => setMobileMenuOpen(true)}
+        />
       ) : (
         <ArticleList
           title={headerTitle}
@@ -449,6 +458,7 @@ export default function App() {
           onMarkAllRead={handleMarkAllRead}
           deleteLabel={deleteCurrentLabel}
           onDeleteCurrent={handleDeleteCurrent}
+          onOpenMobileMenu={() => setMobileMenuOpen(true)}
           onSelectArticle={openArticle}
           onToggleRead={handleToggleRead}
           onToggleReadLater={handleToggleReadLater}
