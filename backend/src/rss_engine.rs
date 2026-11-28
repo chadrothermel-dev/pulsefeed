@@ -15,6 +15,7 @@ use uuid::Uuid;
 
 use crate::db::DbPool;
 use crate::leo;
+use crate::security;
 use crate::webhooks;
 
 #[derive(Clone, Debug, serde::Serialize)]
@@ -82,7 +83,7 @@ pub async fn discover_feeds_from_url(client: &Client, raw_url: &str) -> Result<V
         format!("https://{}", raw_url)
     };
 
-    let base = Url::parse(&normalized).map_err(|e| format!("Invalid URL: {}", e))?;
+    let base = security::validate_public_url(&normalized).await?;
     let resp = client
         .get(base.as_str())
         .timeout(std::time::Duration::from_secs(15))
@@ -163,6 +164,16 @@ pub async fn refresh_single_feed(
 
     let (feed_url, folder_id, etag, last_modified, feed_title) = feed_meta;
     let now = Utc::now().to_rfc3339();
+
+    if let Err(err) = security::validate_public_url(&feed_url).await {
+        if let Ok(conn) = pool.get() {
+            let _ = conn.execute(
+                "UPDATE feeds SET last_fetched_at = ?1, last_error = ?2, error_count = error_count + 1 WHERE id = ?3",
+                params![now, err, feed_id],
+            );
+        }
+        return Err(err);
+    }
 
     let mut req = client
         .get(&feed_url)

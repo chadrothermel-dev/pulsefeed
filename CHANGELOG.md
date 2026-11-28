@@ -2,6 +2,17 @@
 
 All notable changes to **PulseFeed** will be documented in this file.
 
+## [1.4.1] - 2026-11-28
+
+### Security Hardening
+- **SSRF Protection (`backend/src/security.rs`):** DNS-resolved IP allow/deny guard blocking loopback, link-local / cloud metadata (`169.254.169.254`), RFC1918 private, and CGNAT addresses on all RSS feed discovery, feed fetches, and webhook dispatches.
+- **OAuth2 CSRF & Token Protection:** Cryptographic `state` verification via `HttpOnly; SameSite=Lax` cookie + server-side single-use store, plus 60-second single-use opaque code exchange (`POST /api/auth/oauth/exchange`) so JWTs are never exposed in URLs or logs.
+- **Auth Hardening:** Fail-closed `PULSEFEED_JWT_SECRET` enforcement in Enterprise mode, sliding-window login rate limiting (10 attempts / 5 min) with failed-login audit logging, NIST 800-63B 12-character minimum passwords, and invite-only registration default in Enterprise mode.
+- **HMAC-SHA256 Webhooks:** Upgraded webhook payload signatures to RFC 2104 HMAC-SHA256.
+- **Strict CORS & Non-Root Container:** Replaced wildcard CORS with explicit origin allowlist, hardened `Dockerfile` to run as non-root `pulsefeed` (`UID 10001`), and added `--cap-drop=ALL --security-opt=no-new-privileges:true` in CI/CD.
+- **Android Network Security:** Replaced global `usesCleartextTraffic="true"` with `network_security_config.xml` enforcing HTTPS by default.
+- **GCP Perimeter & Caddy CSP:** Removed unused `default-allow-rdp` (TCP 3389) and port `8080` firewall rules, and added strict `Content-Security-Policy` header in Caddy.
+
 ## [1.4.0] - 2026-11-27
 
 ### Added

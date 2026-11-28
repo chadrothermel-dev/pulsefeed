@@ -86,37 +86,39 @@ export default function App() {
     localStorage.setItem('pulsefeed_theme', darkMode ? 'dark' : 'light');
   }, [darkMode]);
 
-  // Detect Personal vs Enterprise edition, handle OAuth callback token, and verify session
+  // Detect Personal vs Enterprise edition, exchange one-time OAuth code, and verify session
   useEffect(() => {
-    const urlParams = new URLSearchParams(window.location.search);
-    const oauthToken = urlParams.get('oauth_token');
-    if (oauthToken) {
-      setToken(oauthToken);
-      window.history.replaceState({}, '', window.location.pathname);
-    }
+    const init = async () => {
+      try {
+        const urlParams = new URLSearchParams(window.location.search);
+        const oauthCode = urlParams.get('oauth_code');
+        if (oauthCode) {
+          window.history.replaceState({}, '', window.location.pathname);
+          const exchanged = await apiFetch<{ token: string }>('/auth/oauth/exchange', {
+            method: 'POST',
+            body: JSON.stringify({ code: oauthCode }),
+          });
+          setToken(exchanged.token);
+        }
 
-    apiFetch<EditionInfo>('/edition')
-      .then((info) => {
+        const info = await apiFetch<EditionInfo>('/edition');
         setEdition(info.edition);
         if (info.is_personal) {
-          // Personal local mode: auto-authenticate seamlessly without login screen
-          return apiFetch<User>('/auth/me').then((u) => setUser(u));
+          const u = await apiFetch<User>('/auth/me');
+          setUser(u);
+          return;
         }
         const token = getToken();
         if (!token) return;
-        return apiFetch<User>('/auth/me')
-          .then((u) => setUser(u))
-          .catch(() => setToken(null));
-      })
-      .catch(() => {
-        const token = getToken();
-        if (token) {
-          return apiFetch<User>('/auth/me')
-            .then((u) => setUser(u))
-            .catch(() => setToken(null));
-        }
-      })
-      .finally(() => setAuthChecked(true));
+        const u = await apiFetch<User>('/auth/me');
+        setUser(u);
+      } catch {
+        setToken(null);
+      } finally {
+        setAuthChecked(true);
+      }
+    };
+    init();
   }, []);
 
   const loadSidebar = useCallback(async () => {

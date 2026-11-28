@@ -1,7 +1,7 @@
 use axum::{
     extract::{Path, Query, State},
-    http::{HeaderMap, StatusCode},
-    response::{IntoResponse, Redirect},
+    http::{header, HeaderMap, HeaderValue, StatusCode},
+    response::{IntoResponse, Redirect, Response},
     Json,
 };
 use chrono::Utc;
@@ -65,19 +65,50 @@ pub async fn list_public_providers(State(state): State<AppState>) -> impl IntoRe
     Json(json!({ "providers": providers }))
 }
 
+#[derive(Deserialize)]
+pub struct OAuthExchangeReq {
+    pub code: String,
+}
+
+fn extract_cookie(headers: &HeaderMap, name: &str) -> Option<String> {
+    let raw = headers.get(header::COOKIE)?.to_str().ok()?;
+    for part in raw.split(';') {
+        let trimmed = part.trim();
+        if let Some(val) = trimmed.strip_prefix(&format!("{}=", name)) {
+            return Some(val.to_string());
+        }
+    }
+    None
+}
+
+/// Exchanges a short-lived single-use opaque OAuth code for a session JWT (keeps JWT out of URLs/logs).
+pub async fn oauth_exchange(
+    State(state): State<AppState>,
+    Json(req): Json<OAuthExchangeReq>,
+) -> impl IntoResponse {
+    match state.oauth.consume_exchange_code(req.code.trim()) {
+        Some(jwt) => Json(json!({ "token": jwt })).into_response(),
+        None => (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({ "error": "Invalid or expired OAuth exchange code" })),
+        )
+            .into_response(),
+    }
+}
+
 /// Redirects the browser to Google, Microsoft Entra ID, or Facebook OAuth2 authorization screen.
 pub async fn oauth_start(
     State(state): State<AppState>,
     Path(provider): Path<String>,
     headers: HeaderMap,
-) -> impl IntoResponse {
+) -> Response {
     let Ok(conn) = state.db.get() else {
         return (StatusCode::INTERNAL_SERVER_ERROR, "DB error").into_response();
     };
     let m = load_settings_map(&conn);
     let base_url = resolve_base_url(&m, &headers);
     let redirect_uri = format!("{}/api/auth/oauth/{}/callback", base_url, provider);
-    let state_token = Uuid::new_v4().to_string();
+    let state_token = state.oauth.issue_state(&provider);
 
     let get = |k: &str| m.get(k).cloned().unwrap_or_default();
     let enc = |v: &str| -> String { form_urlencoded::byte_serialize(v.as_bytes()).collect() };
@@ -130,11 +161,20 @@ pub async fn oauth_start(
         _ => return (StatusCode::BAD_REQUEST, "Unsupported provider").into_response(),
     };
 
-    Redirect::temporary(&auth_url).into_response()
+    let secure_flag = if base_url.starts_with("https://") { "; Secure" } else { "" };
+    let cookie_val = format!(
+        "pf_oauth_state={}; HttpOnly; SameSite=Lax; Path=/api/auth/oauth; Max-Age=300{}",
+        state_token, secure_flag
+    );
+    let mut resp = Redirect::temporary(&auth_url).into_response();
+    if let Ok(hv) = HeaderValue::from_str(&cookie_val) {
+        resp.headers_mut().insert(header::SET_COOKIE, hv);
+    }
+    resp
 }
 
 /// Exchanges the authorization code with Google / Microsoft Entra ID / Facebook,
-/// provisions or loads the local user, issues a PulseFeed JWT, and redirects to `/?oauth_token=...`.
+/// verifies CSRF state, provisions or loads the user, and redirects with a 60s single-use code.
 pub async fn oauth_callback(
     State(state): State<AppState>,
     Path(provider): Path<String>,
@@ -148,6 +188,13 @@ pub async fn oauth_callback(
     let Some(code) = q.code else {
         return Redirect::temporary("/?oauth_error=Missing+authorization+code").into_response();
     };
+    let Some(returned_state) = q.state.as_deref() else {
+        return Redirect::temporary("/?oauth_error=Missing+OAuth+state+(CSRF+protection)").into_response();
+    };
+    let cookie_state = extract_cookie(&headers, "pf_oauth_state");
+    if cookie_state.as_deref() != Some(returned_state) || !state.oauth.consume_state(returned_state, &provider) {
+        return Redirect::temporary("/?oauth_error=Invalid+or+expired+OAuth+state+(CSRF+protection)").into_response();
+    }
 
     let m = {
         let Ok(conn) = state.db.get() else {
@@ -350,5 +397,10 @@ pub async fn oauth_callback(
         &format!("Signed in via {}", provider),
     );
 
-    Redirect::temporary(&format!("/?oauth_token={}", jwt)).into_response()
+    let exchange_code = state.oauth.issue_exchange_code(jwt);
+    let mut resp = Redirect::temporary(&format!("/?oauth_code={}", exchange_code)).into_response();
+    if let Ok(hv) = HeaderValue::from_str("pf_oauth_state=; HttpOnly; SameSite=Lax; Path=/api/auth/oauth; Max-Age=0") {
+        resp.headers_mut().insert(header::SET_COOKIE, hv);
+    }
+    resp
 }

@@ -7,18 +7,20 @@ mod leo;
 mod models;
 mod routes;
 mod rss_engine;
+mod security;
 mod webhooks;
 
 use axum::{
+    http::{header, HeaderValue, Method},
     routing::{delete, get, patch, post},
     Json, Router,
 };
-use reqwest::Client;
+use reqwest::{redirect::Policy, Client};
 use serde_json::json;
 use std::path::PathBuf;
 use tower_http::{
     compression::CompressionLayer,
-    cors::{Any, CorsLayer},
+    cors::{AllowOrigin, CorsLayer},
     services::{ServeDir, ServeFile},
     trace::TraceLayer,
 };
@@ -26,12 +28,15 @@ use tracing::info;
 
 use crate::config::AppConfig;
 use crate::db::DbPool;
+use crate::security::{LoginRateLimiter, OAuthStore};
 
 #[derive(Clone)]
 pub struct AppState {
     pub db: DbPool,
     pub http: Client,
     pub config: AppConfig,
+    pub rate_limiter: LoginRateLimiter,
+    pub oauth: OAuthStore,
 }
 
 #[tokio::main]
@@ -47,6 +52,7 @@ async fn main() {
     let db = db::init_pool(&config.db_path);
     let http = Client::builder()
         .pool_max_idle_per_host(16)
+        .redirect(Policy::limited(5))
         .user_agent("PulseFeed-Enterprise/1.0")
         .build()
         .expect("Failed to build HTTP client");
@@ -55,6 +61,8 @@ async fn main() {
         db: db.clone(),
         http: http.clone(),
         config: config.clone(),
+        rate_limiter: LoginRateLimiter::default(),
+        oauth: OAuthStore::default(),
     };
 
     // Background async RSS polling scheduler
@@ -88,6 +96,7 @@ async fn main() {
         .route("/auth/me", get(routes::auth_routes::me))
         .route("/auth/sso/config", get(routes::auth_routes::sso_public_config))
         .route("/auth/providers", get(routes::oauth_routes::list_public_providers))
+        .route("/auth/oauth/exchange", post(routes::oauth_routes::oauth_exchange))
         .route("/auth/oauth/{provider}/start", get(routes::oauth_routes::oauth_start))
         .route("/auth/oauth/{provider}/callback", get(routes::oauth_routes::oauth_callback))
         // Sidebar, Folders, Feeds, Topic Search, OPML
@@ -138,16 +147,23 @@ async fn main() {
     let index_file = static_path.join("index.html");
     let spa_service = ServeDir::new(&static_path).not_found_service(ServeFile::new(index_file));
 
+    // Strict CORS allowlist (same-origin by default in Enterprise; configurable via PULSEFEED_CORS_ORIGINS)
+    let cors_origins: Vec<HeaderValue> = std::env::var("PULSEFEED_CORS_ORIGINS")
+        .unwrap_or_else(|_| "https://rss.maxwellshammer.com,http://127.0.0.1:8080,http://localhost:8080,http://localhost:5173".to_string())
+        .split(',')
+        .filter_map(|s| HeaderValue::from_str(s.trim()).ok())
+        .collect();
+
+    let cors = CorsLayer::new()
+        .allow_origin(AllowOrigin::list(cors_origins))
+        .allow_methods([Method::GET, Method::POST, Method::PATCH, Method::DELETE, Method::OPTIONS])
+        .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE, header::ACCEPT]);
+
     let app = Router::new()
         .nest("/api", api_router)
         .fallback_service(spa_service)
         .layer(CompressionLayer::new())
-        .layer(
-            CorsLayer::new()
-                .allow_origin(Any)
-                .allow_methods(Any)
-                .allow_headers(Any),
-        )
+        .layer(cors)
         .layer(TraceLayer::new_for_http())
         .with_state(state);
 

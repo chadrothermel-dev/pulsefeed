@@ -27,6 +27,14 @@ impl AppConfig {
             "personal".to_string()
         };
 
+        let jwt_secret = match env::var("PULSEFEED_JWT_SECRET") {
+            Ok(s) if s.trim().len() >= 24 => s.trim().to_string(),
+            _ if edition == "enterprise" => {
+                panic!("SECURITY ERROR: PULSEFEED_JWT_SECRET must be set to at least 24 characters in Enterprise Edition.");
+            }
+            _ => "pulsefeed-local-personal-only-session-key-0001".to_string(),
+        };
+
         Self {
             edition,
             host: env::var("PULSEFEED_HOST").unwrap_or_else(|_| "127.0.0.1".to_string()),
@@ -36,8 +44,7 @@ impl AppConfig {
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(8080),
             db_path: env::var("PULSEFEED_DB").unwrap_or_else(|_| "pulsefeed.db".to_string()),
-            jwt_secret: env::var("PULSEFEED_JWT_SECRET")
-                .unwrap_or_else(|_| "pulsefeed-dev-secret-change-in-production-9f8a7b6c".to_string()),
+            jwt_secret,
             static_dir: env::var("PULSEFEED_STATIC_DIR")
                 .unwrap_or_else(|_| "../frontend/dist".to_string()),
             max_concurrent_fetches: env::var("PULSEFEED_CONCURRENCY")

@@ -283,6 +283,9 @@ pub async fn create_feed(
     if feed_url.is_empty() {
         return (StatusCode::BAD_REQUEST, Json(json!({"error": "feed_url is required"}))).into_response();
     }
+    if let Err(err) = crate::security::validate_public_url(&feed_url).await {
+        return (StatusCode::BAD_REQUEST, Json(json!({"error": err}))).into_response();
+    }
 
     let id = Uuid::new_v4().to_string();
     let title = req

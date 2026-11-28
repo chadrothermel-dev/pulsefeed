@@ -134,8 +134,12 @@ jobs:
 
           sudo docker pull ghcr.io/chadrothermel-dev/pulsefeed:latest
           sudo docker rm -f pulsefeed 2>/dev/null || true
+          # Ensure persistent /data volume is owned by non-root pulsefeed user (UID 10001)
+          sudo docker run --rm -v pulsefeed_data:/data alpine:3.20 chown -R 10001:10001 /data
           sudo docker run -d --name pulsefeed --restart unless-stopped \
             --network pulsefeed-net \
+            --cap-drop=ALL \
+            --security-opt=no-new-privileges:true \
             -e PULSEFEED_EDITION=enterprise \
             -e PULSEFEED_HOST=0.0.0.0 \
             -e PULSEFEED_PORT=8080 \

@@ -41,6 +41,15 @@ pub async fn login(
     };
 
     let email = req.email.trim().to_lowercase();
+    if state.rate_limiter.is_blocked(&email) {
+        log_audit(&conn, None, Some(&email), "auth.login.ratelimited", "user", None, "Too many failed login attempts");
+        return (
+            StatusCode::TOO_MANY_REQUESTS,
+            Json(json!({"error": "Too many failed login attempts. Please wait 5 minutes and try again."})),
+        )
+            .into_response();
+    }
+
     let row: Option<(String, String, String, String, String, i64, String)> = conn
         .query_row(
             "SELECT id, email, name, password_hash, role, is_active, created_at FROM users WHERE lower(email) = ?1",
@@ -50,16 +59,23 @@ pub async fn login(
         .ok();
 
     let Some((id, email, name, hash, role, is_active, created_at)) = row else {
+        state.rate_limiter.record_failure(&email);
+        log_audit(&conn, None, Some(&email), "auth.login.failed", "user", None, "Unknown email");
         return (StatusCode::UNAUTHORIZED, Json(json!({"error": "Invalid email or password"}))).into_response();
     };
 
     if is_active == 0 {
+        log_audit(&conn, Some(&id), Some(&email), "auth.login.failed", "user", Some(&id), "Account disabled");
         return (StatusCode::FORBIDDEN, Json(json!({"error": "Account is deactivated"}))).into_response();
     }
 
     if !verify_password(&req.password, &hash) {
+        state.rate_limiter.record_failure(&email);
+        log_audit(&conn, Some(&id), Some(&email), "auth.login.failed", "user", Some(&id), "Invalid password");
         return (StatusCode::UNAUTHORIZED, Json(json!({"error": "Invalid email or password"}))).into_response();
     }
+
+    state.rate_limiter.clear(&email);
 
     let auth_user = AuthUser {
         id: id.clone(),
@@ -93,18 +109,34 @@ pub async fn register(
     State(state): State<AppState>,
     Json(req): Json<RegisterRequest>,
 ) -> impl IntoResponse {
-    if req.email.trim().is_empty() || req.password.len() < 6 || req.name.trim().is_empty() {
-        return (
-            StatusCode::BAD_REQUEST,
-            Json(json!({"error": "Name, valid email, and password (6+ chars) required"})),
-        )
-            .into_response();
-    }
-
     let conn = match state.db.get() {
         Ok(c) => c,
         Err(_) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": "DB error"}))).into_response(),
     };
+
+    // Enterprise security: disable open public self-registration by default unless explicitly enabled
+    if !state.config.is_personal() {
+        let settings = load_settings_map(&conn);
+        let allow_public = settings
+            .get("allow_public_registration")
+            .map(|v| v == "true")
+            .unwrap_or(false);
+        if !allow_public {
+            return (
+                StatusCode::FORBIDDEN,
+                Json(json!({"error": "Public self-registration is disabled. Contact your administrator or sign in with SSO."})),
+            )
+                .into_response();
+        }
+    }
+
+    if req.email.trim().is_empty() || req.password.len() < 12 || req.name.trim().is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error": "Name, valid email, and a password of at least 12 characters are required"})),
+        )
+            .into_response();
+    }
 
     let email = req.email.trim().to_lowercase();
     let hash = match hash_password(&req.password) {

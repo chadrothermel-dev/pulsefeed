@@ -2,9 +2,9 @@ use chrono::Utc;
 use reqwest::Client;
 use rusqlite::params;
 use serde_json::json;
-use sha2::{Digest, Sha256};
 
 use crate::db::DbPool;
+use crate::security;
 
 pub async fn trigger_webhook(
     client: &Client,
@@ -29,6 +29,17 @@ pub async fn trigger_webhook(
     let Some((_name, kind, url, secret)) = wh else {
         return;
     };
+
+    // SSRF Protection: block private/loopback/metadata webhook targets
+    if let Err(err) = security::validate_public_url(&url).await {
+        if let Ok(conn) = pool.get() {
+            let _ = conn.execute(
+                "UPDATE webhooks SET last_status = ?1, last_triggered_at = ?2 WHERE id = ?3",
+                params![format!("Blocked: {}", err), Utc::now().to_rfc3339(), webhook_id],
+            );
+        }
+        return;
+    }
 
     let payload = match kind.as_str() {
         "slack" => json!({
@@ -71,10 +82,7 @@ pub async fn trigger_webhook(
         .body(body_str.clone());
 
     if let Some(sec) = secret.filter(|s| !s.is_empty()) {
-        let mut hasher = Sha256::new();
-        hasher.update(sec.as_bytes());
-        hasher.update(body_str.as_bytes());
-        let sig = hex::encode(hasher.finalize());
+        let sig = security::hmac_sha256_hex(&sec, body_str.as_bytes());
         req = req.header("X-PulseFeed-Signature", format!("sha256={}", sig));
     }
 
