@@ -68,7 +68,7 @@ pub struct CreateFeedReq {
 #[derive(Deserialize)]
 pub struct UpdateFeedReq {
     pub title: Option<String>,
-    pub folder_id: Option<Option<String>>,
+    pub folder_id: Option<String>, // empty string "" moves feed to Uncategorized (NULL)
     pub refresh_interval_mins: Option<i64>,
     pub is_active: Option<bool>,
 }
@@ -339,7 +339,11 @@ pub async fn update_feed(
         let _ = conn.execute("UPDATE feeds SET title = ?1 WHERE id = ?2", params![t.trim(), id]);
     }
     if let Some(ref fid) = req.folder_id {
-        let _ = conn.execute("UPDATE feeds SET folder_id = ?1 WHERE id = ?2", params![fid, id]);
+        if fid.trim().is_empty() {
+            let _ = conn.execute("UPDATE feeds SET folder_id = NULL WHERE id = ?1", params![id]);
+        } else {
+            let _ = conn.execute("UPDATE feeds SET folder_id = ?1 WHERE id = ?2", params![fid.trim(), id]);
+        }
     }
     if let Some(interval) = req.refresh_interval_mins {
         let _ = conn.execute(

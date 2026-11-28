@@ -302,6 +302,17 @@ export default function App() {
     await Promise.all([loadSidebar(), loadArticles()]);
   };
 
+  const handleMoveFeed = async (feedId: string, targetFolderId: string | null) => {
+    setFeeds((prev) =>
+      prev.map((f) => (f.id === feedId ? { ...f, folder_id: targetFolderId } : f))
+    );
+    await apiFetch(`/feeds/${feedId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ folder_id: targetFolderId ?? '' }),
+    });
+    await Promise.all([loadSidebar(), loadArticles()]);
+  };
+
   // Feedly-style Keyboard Shortcuts (j, k, m, l, v, /, ?, Esc)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -408,6 +419,7 @@ export default function App() {
         onDeleteFeed={handleDeleteFeed}
         onDeleteFolder={handleDeleteFolder}
         onDeleteBoard={handleDeleteBoard}
+        onMoveFeed={handleMoveFeed}
         onOpenShortcuts={() => { setMobileMenuOpen(false); setShowShortcuts(true); }}
         darkMode={darkMode}
         onToggleDarkMode={() => setDarkMode(!darkMode)}

@@ -23,6 +23,7 @@ import {
   HelpCircle,
   Trash2,
   X,
+  GripVertical,
 } from 'lucide-react';
 import { ActiveNav, Feed, Folder, SidebarCounts, TeamBoard, User } from '../types';
 
@@ -41,6 +42,7 @@ interface Props {
   onDeleteFeed: (feed: Feed) => void;
   onDeleteFolder: (folder: Folder) => void;
   onDeleteBoard: (board: TeamBoard) => void;
+  onMoveFeed: (feedId: string, targetFolderId: string | null) => void;
   onOpenShortcuts: () => void;
   darkMode: boolean;
   onToggleDarkMode: () => void;
@@ -64,6 +66,7 @@ export const Sidebar: React.FC<Props> = ({
   onDeleteFeed,
   onDeleteFolder,
   onDeleteBoard,
+  onMoveFeed,
   onOpenShortcuts,
   darkMode,
   onToggleDarkMode,
@@ -73,6 +76,33 @@ export const Sidebar: React.FC<Props> = ({
 }) => {
   const isPersonal = edition === 'personal';
   const [expandedFolders, setExpandedFolders] = useState<Record<string, boolean>>({});
+  const [draggingFeedId, setDraggingFeedId] = useState<string | null>(null);
+  const [dragOverTarget, setDragOverTarget] = useState<string | null>(null); // folderId or '__uncategorized__'
+
+  const handleDragStart = (feedId: string, e: React.DragEvent) => {
+    setDraggingFeedId(feedId);
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', feedId);
+  };
+
+  const handleDragEnd = () => {
+    setDraggingFeedId(null);
+    setDragOverTarget(null);
+  };
+
+  const handleDropOnFolder = (folderId: string | null, e: React.DragEvent) => {
+    e.preventDefault();
+    const fid = e.dataTransfer.getData('text/plain') || draggingFeedId;
+    setDraggingFeedId(null);
+    setDragOverTarget(null);
+    if (!fid) return;
+    const feed = feeds.find((f) => f.id === fid);
+    if (!feed || feed.folder_id === folderId) return;
+    if (folderId) {
+      setExpandedFolders((prev) => ({ ...prev, [folderId]: true }));
+    }
+    onMoveFeed(fid, folderId);
+  };
 
   const toggleFolder = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -292,8 +322,25 @@ export const Sidebar: React.FC<Props> = ({
             {folders.map((folder) => {
               const folderFeeds = feeds.filter((f) => f.folder_id === folder.id);
               const isOpen = expandedFolders[folder.id] ?? true;
+              const isDropHover = dragOverTarget === folder.id;
               return (
-                <div key={folder.id}>
+                <div
+                  key={folder.id}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = 'move';
+                    if (dragOverTarget !== folder.id) setDragOverTarget(folder.id);
+                  }}
+                  onDragLeave={(e) => {
+                    if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                      setDragOverTarget((cur) => (cur === folder.id ? null : cur));
+                    }
+                  }}
+                  onDrop={(e) => handleDropOnFolder(folder.id, e)}
+                  className={`rounded-xl transition ${
+                    isDropHover ? 'ring-2 ring-emerald-500 bg-emerald-500/10' : ''
+                  }`}
+                >
                   <div className="group flex items-center gap-0.5">
                     <button
                       onClick={() => onSelectNav({ kind: 'folder', folderId: folder.id, label: folder.name })}
@@ -327,10 +374,19 @@ export const Sidebar: React.FC<Props> = ({
                   {isOpen && folderFeeds.length > 0 && (
                     <div className="ml-5 pl-2 border-l border-slate-200 dark:border-slate-800 space-y-0.5 mt-0.5">
                       {folderFeeds.map((feed) => (
-                        <div key={feed.id} className="group/feed flex items-center gap-0.5">
+                        <div
+                          key={feed.id}
+                          draggable
+                          onDragStart={(e) => handleDragStart(feed.id, e)}
+                          onDragEnd={handleDragEnd}
+                          className={`group/feed flex items-center gap-0.5 rounded-lg ${
+                            draggingFeedId === feed.id ? 'opacity-40' : ''
+                          }`}
+                        >
+                          <GripVertical className="w-3 h-3 text-slate-400 opacity-0 group-hover/feed:opacity-70 cursor-grab shrink-0 -mr-0.5" />
                           <button
                             onClick={() => onSelectNav({ kind: 'feed', feedId: feed.id, label: feed.title })}
-                            className={`flex-1 min-w-0 flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
+                            className={`flex-1 min-w-0 flex items-center justify-between px-2 py-1.5 rounded-lg text-xs transition cursor-pointer ${
                               isNavActive({ kind: 'feed', feedId: feed.id, label: feed.title })
                                 ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-semibold'
                                 : 'text-slate-600 dark:text-slate-400 hover:bg-slate-200/50 dark:hover:bg-slate-800/60'
@@ -373,8 +429,36 @@ export const Sidebar: React.FC<Props> = ({
               );
             })}
 
+            {draggingFeedId && (
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = 'move';
+                  setDragOverTarget('__uncategorized__');
+                }}
+                onDragLeave={() => setDragOverTarget((cur) => (cur === '__uncategorized__' ? null : cur))}
+                onDrop={(e) => handleDropOnFolder(null, e)}
+                className={`mt-2 px-3 py-2 rounded-xl border border-dashed text-[11px] text-center font-medium transition ${
+                  dragOverTarget === '__uncategorized__'
+                    ? 'border-emerald-500 bg-emerald-500/15 text-emerald-600 dark:text-emerald-300'
+                    : 'border-slate-300 dark:border-slate-700 text-slate-400'
+                }`}
+              >
+                Drop here for Uncategorized
+              </div>
+            )}
+
             {uncategorizedFeeds.map((feed) => (
-              <div key={feed.id} className="group flex items-center gap-0.5">
+              <div
+                key={feed.id}
+                draggable
+                onDragStart={(e) => handleDragStart(feed.id, e)}
+                onDragEnd={handleDragEnd}
+                className={`group flex items-center gap-0.5 ${
+                  draggingFeedId === feed.id ? 'opacity-40' : ''
+                }`}
+              >
+                <GripVertical className="w-3.5 h-3.5 text-slate-400 opacity-0 group-hover:opacity-70 cursor-grab shrink-0 -mr-1" />
                 <button
                   onClick={() => onSelectNav({ kind: 'feed', feedId: feed.id, label: feed.title })}
                   className={navBtnClass(isNavActive({ kind: 'feed', feedId: feed.id, label: feed.title }))}

@@ -2,6 +2,11 @@
 
 All notable changes to **PulseFeed** will be documented in this file.
 
+## [1.4.4] - 2026-11-28
+
+### Added
+- **Drag-and-Drop Feed Organization:** Drag any RSS feed in the sidebar and drop it onto any folder to move it into or between folders, or drop it onto the **Uncategorized** drop zone to remove it from a folder.
+
 ## [1.4.3] - 2026-11-28
 
 ### Added
