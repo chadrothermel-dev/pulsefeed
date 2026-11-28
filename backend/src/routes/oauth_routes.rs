@@ -357,7 +357,7 @@ pub async fn oauth_callback(
 
     let auth_user = if let Some((id, existing_name, role, is_active)) = existing {
         if is_active == 0 {
-            return Redirect::temporary("/?oauth_error=Your+account+is+disabled").into_response();
+            return Redirect::temporary("/?oauth_pending=Your+account+is+pending+administrator+approval+or+disabled.").into_response();
         }
         AuthUser {
             id,
@@ -366,21 +366,26 @@ pub async fn oauth_callback(
             role,
         }
     } else {
+        // New OAuth users are created as pending approval (is_active = 0) in Enterprise Edition
         let new_id = Uuid::new_v4().to_string();
         let random_pw = Uuid::new_v4().to_string();
         let pw_hash = hash_password(&random_pw).unwrap_or_default();
         let now = Utc::now().to_rfc3339();
         let _ = conn.execute(
             "INSERT INTO users (id, email, name, password_hash, role, is_active, created_at)
-             VALUES (?1, ?2, ?3, ?4, 'member', 1, ?5)",
+             VALUES (?1, ?2, ?3, ?4, 'member', 0, ?5)",
             params![new_id, email, name, pw_hash, now],
         );
-        AuthUser {
-            id: new_id,
-            email: email.clone(),
-            name,
-            role: "member".to_string(),
-        }
+        log_audit(
+            &conn,
+            Some(&new_id),
+            Some(&email),
+            "auth.oauth.pending",
+            "user",
+            Some(&new_id),
+            &format!("New {} account created — awaiting admin approval", provider),
+        );
+        return Redirect::temporary("/?oauth_pending=Account+created+via+SSO!+An+administrator+must+approve+your+account+before+you+can+sign+in.").into_response();
     };
 
     let Ok(jwt) = create_jwt(&auth_user, &state.config.jwt_secret) else {

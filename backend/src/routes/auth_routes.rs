@@ -65,8 +65,12 @@ pub async fn login(
     };
 
     if is_active == 0 {
-        log_audit(&conn, Some(&id), Some(&email), "auth.login.failed", "user", Some(&id), "Account disabled");
-        return (StatusCode::FORBIDDEN, Json(json!({"error": "Account is deactivated"}))).into_response();
+        log_audit(&conn, Some(&id), Some(&email), "auth.login.failed", "user", Some(&id), "Account pending approval or disabled");
+        return (
+            StatusCode::FORBIDDEN,
+            Json(json!({"error": "Your account is pending administrator approval or has been disabled."})),
+        )
+            .into_response();
     }
 
     if !verify_password(&req.password, &hash) {
@@ -114,22 +118,6 @@ pub async fn register(
         Err(_) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": "DB error"}))).into_response(),
     };
 
-    // Enterprise security: disable open public self-registration by default unless explicitly enabled
-    if !state.config.is_personal() {
-        let settings = load_settings_map(&conn);
-        let allow_public = settings
-            .get("allow_public_registration")
-            .map(|v| v == "true")
-            .unwrap_or(false);
-        if !allow_public {
-            return (
-                StatusCode::FORBIDDEN,
-                Json(json!({"error": "Public self-registration is disabled. Contact your administrator or sign in with SSO."})),
-            )
-                .into_response();
-        }
-    }
-
     if req.email.trim().is_empty() || req.password.len() < 12 || req.name.trim().is_empty() {
         return (
             StatusCode::BAD_REQUEST,
@@ -148,12 +136,40 @@ pub async fn register(
     let now = Utc::now().to_rfc3339();
     let role = "member".to_string();
 
-    if let Err(_) = conn.execute(
-        "INSERT INTO users (id, email, name, password_hash, role, is_active, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, 1, ?6)",
-        params![id, email, req.name.trim(), hash, role, now],
-    ) {
+    // Enterprise Edition: new self-registered accounts start inactive (is_active = 0)
+    // and require explicit Admin approval in Enterprise Console -> Users & RBAC before login.
+    let require_approval = !state.config.is_personal();
+    let initial_active = if require_approval { 0 } else { 1 };
+
+    if conn
+        .execute(
+            "INSERT INTO users (id, email, name, password_hash, role, is_active, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![id, email, req.name.trim(), hash, role, initial_active, now],
+        )
+        .is_err()
+    {
         return (StatusCode::CONFLICT, Json(json!({"error": "Email already registered"}))).into_response();
+    }
+
+    if require_approval {
+        log_audit(
+            &conn,
+            Some(&id),
+            Some(&email),
+            "auth.register.pending",
+            "user",
+            Some(&id),
+            "New account requested — awaiting admin approval",
+        );
+        return (
+            StatusCode::ACCEPTED,
+            Json(json!({
+                "pending_approval": true,
+                "message": "Account created! An administrator must approve your account before you can sign in."
+            })),
+        )
+            .into_response();
     }
 
     let auth_user = AuthUser {

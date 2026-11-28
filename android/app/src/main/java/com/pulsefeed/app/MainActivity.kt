@@ -143,8 +143,8 @@ fun ConnectScreen(
     val scope = rememberCoroutineScope()
     var url by remember { mutableStateOf(initialUrl) }
     var needsLogin by remember { mutableStateOf(false) }
-    var email by remember { mutableStateOf("admin@pulsefeed.local") }
-    var password by remember { mutableStateOf("admin123") }
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 

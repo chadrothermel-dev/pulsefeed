@@ -615,6 +615,23 @@ pub async fn admin_update_user(
     Json(json!({ "ok": true })).into_response()
 }
 
+pub async fn admin_delete_user(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+) -> impl IntoResponse {
+    if !user.is_admin() {
+        return (StatusCode::FORBIDDEN, Json(json!({"error": "Admin role required"}))).into_response();
+    }
+    if user.id == id {
+        return (StatusCode::BAD_REQUEST, Json(json!({"error": "Cannot delete your own active admin account"}))).into_response();
+    }
+    let conn = state.db.get().unwrap();
+    let _ = conn.execute("DELETE FROM users WHERE id = ?1", params![id]);
+    log_audit(&conn, Some(&user.id), Some(&user.email), "admin.user.delete", "user", Some(&id), "Rejected/deleted user");
+    StatusCode::NO_CONTENT.into_response()
+}
+
 #[derive(Deserialize)]
 pub struct CreateApiKeyReq {
     pub name: String,

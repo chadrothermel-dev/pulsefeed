@@ -112,8 +112,18 @@ export const EnterpriseAdminPanel: React.FC<Props> = ({ edition, currentUser }) 
       method: 'PATCH',
       body: JSON.stringify(patch),
     });
+    setBanner(patch.is_active === true ? 'User approved and activated.' : 'User updated.');
     loadAll();
   };
+
+  const handleDeleteUser = async (u: User) => {
+    if (!window.confirm(`Reject and permanently delete user "${u.email}"?`)) return;
+    await apiFetch(`/admin/users/${u.id}`, { method: 'DELETE' });
+    setBanner(`Removed user ${u.email}.`);
+    loadAll();
+  };
+
+  const pendingUsersCount = users.filter((u) => !u.is_active).length;
 
   const handleCreateWebhook = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -218,6 +228,11 @@ export const EnterpriseAdminPanel: React.FC<Props> = ({ edition, currentUser }) 
                 >
                   <Icon className="w-4 h-4" />
                   {t.label}
+                  {t.id === 'users' && pendingUsersCount > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-amber-500 text-white text-[10px] font-bold">
+                      {pendingUsersCount}
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -318,8 +333,10 @@ export const EnterpriseAdminPanel: React.FC<Props> = ({ edition, currentUser }) 
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {users.map((u) => (
-                    <tr key={u.id}>
+                  {[...users]
+                    .sort((a, b) => Number(Boolean(a.is_active)) - Number(Boolean(b.is_active)))
+                    .map((u) => (
+                    <tr key={u.id} className={!u.is_active ? 'bg-amber-50/40 dark:bg-amber-950/15' : ''}>
                       <td className="px-4 py-3">
                         <div className="font-semibold text-slate-900 dark:text-white">{u.name}</div>
                         <div className="text-xs text-slate-500">{u.email}</div>
@@ -341,19 +358,46 @@ export const EnterpriseAdminPanel: React.FC<Props> = ({ edition, currentUser }) 
                           className={`px-2 py-0.5 rounded-full text-xs font-semibold ${
                             u.is_active
                               ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300'
-                              : 'bg-red-500/15 text-red-600'
+                              : 'bg-amber-500/15 text-amber-600 dark:text-amber-300'
                           }`}
                         >
-                          {u.is_active ? 'Active' : 'Disabled'}
+                          {u.is_active ? 'Approved' : 'Pending / Disabled'}
                         </span>
                       </td>
-                      <td className="px-4 py-3 text-right">
-                        <button
-                          onClick={() => handleUpdateUser(u.id, { is_active: !u.is_active })}
-                          className="text-xs font-semibold text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
-                        >
-                          {u.is_active ? 'Disable' : 'Enable'}
-                        </button>
+                      <td className="px-4 py-3 text-right space-x-2">
+                        {!u.is_active ? (
+                          <>
+                            <button
+                              onClick={() => handleUpdateUser(u.id, { is_active: true })}
+                              className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
+                            >
+                              Approve
+                            </button>
+                            <button
+                              onClick={() => handleDeleteUser(u)}
+                              className="px-2.5 py-1 rounded-lg border border-red-200 dark:border-red-900 text-red-500 hover:bg-red-50 dark:hover:bg-red-950/40 text-xs font-semibold cursor-pointer"
+                            >
+                              Reject
+                            </button>
+                          </>
+                        ) : (
+                          <>
+                            <button
+                              onClick={() => handleUpdateUser(u.id, { is_active: false })}
+                              className="text-xs font-semibold text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                            >
+                              Disable
+                            </button>
+                            {u.id !== currentUser.id && (
+                              <button
+                                onClick={() => handleDeleteUser(u)}
+                                className="text-xs font-semibold text-red-500 hover:text-red-600 cursor-pointer"
+                              >
+                                Delete
+                              </button>
+                            )}
+                          </>
+                        )}
                       </td>
                     </tr>
                   ))}

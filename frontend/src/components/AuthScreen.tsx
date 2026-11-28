@@ -9,18 +9,23 @@ interface Props {
 
 export const AuthScreen: React.FC<Props> = ({ onSuccess }) => {
   const [mode, setMode] = useState<'login' | 'register'>('login');
-  const [email, setEmail] = useState('admin@pulsefeed.local');
-  const [password, setPassword] = useState('admin123');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [name, setName] = useState('');
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const [loading, setLoading] = useState(false);
   const [providers, setProviders] = useState<{ id: string; name: string }[]>([]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const oauthErr = params.get('oauth_error');
+    const oauthPending = params.get('oauth_pending');
     if (oauthErr) {
       setError(oauthErr);
+      window.history.replaceState({}, '', window.location.pathname);
+    } else if (oauthPending) {
+      setNotice(oauthPending);
       window.history.replaceState({}, '', window.location.pathname);
     }
     apiFetch<{ providers: { id: string; name: string }[] }>('/auth/providers')
@@ -31,16 +36,25 @@ export const AuthScreen: React.FC<Props> = ({ onSuccess }) => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setNotice('');
     setLoading(true);
     try {
       const endpoint = mode === 'login' ? '/auth/login' : '/auth/register';
       const body = mode === 'login' ? { email, password } : { email, password, name };
-      const res = await apiFetch<{ token: string; user: User }>(endpoint, {
+      const res = await apiFetch<{ token?: string; user?: User; pending_approval?: boolean; message?: string }>(endpoint, {
         method: 'POST',
         body: JSON.stringify(body),
       });
-      setToken(res.token);
-      onSuccess(res.user);
+      if (res.pending_approval) {
+        setNotice(res.message || 'Account created! An administrator must approve your account before you can sign in.');
+        setMode('login');
+        setPassword('');
+        return;
+      }
+      if (res.token && res.user) {
+        setToken(res.token);
+        onSuccess(res.user);
+      }
     } catch (err: any) {
       setError(err.message || 'Authentication failed');
     } finally {
@@ -88,6 +102,12 @@ export const AuthScreen: React.FC<Props> = ({ onSuccess }) => {
               Create Account
             </button>
           </div>
+
+          {notice && (
+            <div className="mb-4 p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900 text-amber-800 dark:text-amber-300 text-sm">
+              {notice}
+            </div>
+          )}
 
           {error && (
             <div className="mb-4 p-3 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-red-700 dark:text-red-300 text-sm">
@@ -185,17 +205,6 @@ export const AuthScreen: React.FC<Props> = ({ onSuccess }) => {
                   </a>
                 );
               })}
-            </div>
-          )}
-
-          {mode === 'login' && (
-            <div className="mt-5 p-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/70 dark:border-emerald-900/50 text-xs text-emerald-800 dark:text-emerald-300 flex items-start gap-2">
-              <Sparkles className="w-4 h-4 shrink-0 mt-0.5 text-emerald-600" />
-              <div>
-                <span className="font-semibold">Default Admin:</span>{' '}
-                <code className="font-mono">admin@pulsefeed.local</code> /{' '}
-                <code className="font-mono">admin123</code>
-              </div>
             </div>
           )}
         </div>

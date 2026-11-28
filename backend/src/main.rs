@@ -136,7 +136,7 @@ async fn main() {
         .route("/webhooks/{id}/test", post(routes::enterprise_routes::test_webhook))
         // Enterprise Admin (Users/RBAC, API Keys, Audit Logs, Settings, Telemetry)
         .route("/admin/users", get(routes::enterprise_routes::list_users).post(routes::enterprise_routes::admin_create_user))
-        .route("/admin/users/{id}", patch(routes::enterprise_routes::admin_update_user))
+        .route("/admin/users/{id}", patch(routes::enterprise_routes::admin_update_user).delete(routes::enterprise_routes::admin_delete_user))
         .route("/admin/api-keys", get(routes::enterprise_routes::list_api_keys).post(routes::enterprise_routes::create_api_key))
         .route("/admin/api-keys/{id}", delete(routes::enterprise_routes::delete_api_key))
         .route("/admin/audit-logs", get(routes::enterprise_routes::list_audit_logs))

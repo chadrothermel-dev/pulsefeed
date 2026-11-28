@@ -2,6 +2,13 @@
 
 All notable changes to **PulseFeed** will be documented in this file.
 
+## [1.4.2] - 2026-11-28
+
+### Security & UX
+- **Removed Default Credentials from UI:** Removed pre-filled default email/password and default credential hints from the Web login screen and Android app.
+- **Admin Approval Workflow for New Accounts:** Self-registered accounts and first-time OAuth (Google / Entra ID / Facebook) sign-ups in Enterprise Edition now enter **Pending Approval** (`is_active = 0`) until an Administrator clicks **Approve** (or **Reject**) in **Enterprise Console → Users & RBAC**.
+- Added `DELETE /api/admin/users/{id}` endpoint to reject or remove users cleanly.
+
 ## [1.4.1] - 2026-11-28
 
 ### Security Hardening
